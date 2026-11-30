@@ -296,9 +296,10 @@ of a buffer.  Write a custom predicate instead, see `jinx--predicates'."
   "List of compile flags passed to the C compiler.")
 
 (defvar jinx--reschedule-hooks
-  '( window-selection-change-functions window-scroll-functions
-     window-state-change-hook post-command-hook)
-  "Hooks which reschedule the spell checking timer, see `jinx--reschedule'.")
+  '( window-selection-change-functions window-state-change-hook
+     post-command-hook)
+  "Hooks which reschedule the spell checking timer, see `jinx--reschedule'.
+`window-scroll-functions' uses `jinx--reschedule-scroll' instead.")
 
 (defvar jinx--predicates
   (list #'jinx--face-excluded-p
@@ -602,6 +603,17 @@ If VISIBLE is non-nil, only include visible overlays."
     (cancel-timer jinx--timer)
     (timer-set-function jinx--timer nil))
   (jinx--schedule))
+
+(defun jinx--reschedule-scroll (win start)
+  "Restart the global idle timer if window WIN scrolled to a new START.
+Redisplay may call `window-scroll-functions' again and again with
+the same START, e.g., if a line taller than the window is shown at
+the window start and line numbers are enabled.  Rescheduling would
+run the timer at once and its redisplay would call the hook again."
+  (let ((pos (cons (window-buffer win) start)))
+    (unless (equal (window-parameter win 'jinx--start) pos)
+      (set-window-parameter win 'jinx--start pos)
+      (jinx--reschedule))))
 
 (defun jinx--schedule ()
   "Start the global idle timer."
@@ -1225,6 +1237,7 @@ This command dispatches to the following commands:
     (jinx--load-dicts)
     (dolist (hook jinx--reschedule-hooks)
       (add-hook hook #'jinx--reschedule nil t))
+    (add-hook 'window-scroll-functions #'jinx--reschedule-scroll nil t)
     (jit-lock-register #'jinx--mark-pending))
    (t
     (mapc #'kill-local-variable '( jinx--exclude-regexp jinx--include-faces
@@ -1233,6 +1246,7 @@ This command dispatches to the following commands:
                                    jinx--session-words))
     (dolist (hook jinx--reschedule-hooks)
       (remove-hook hook #'jinx--reschedule t))
+    (remove-hook 'window-scroll-functions #'jinx--reschedule-scroll t)
     (jit-lock-unregister #'jinx--mark-pending)
     (jinx--cleanup))))
 
